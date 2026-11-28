@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les Djinns – prompteur de lecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root { --fs: clamp(18px, 2.3vw, 42px); --bg1: #1d1733; --ink: #2b1d10; --accent: #6b2a0c; --panel: #cdbd9c; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: url('fond.png') center top / cover no-repeat fixed, var(--bg1);
+    color: var(--ink);
+    font-family: 'Atkinson Hyperlegible', Georgia, serif;
+    overflow: hidden;
+  }
+  #scroller {
+    top: 0; bottom: 72px; left: 30.5vw; width: 47vw;
+    overflow-y: auto; scrollbar-width: none;
+    position: fixed;
+  }
+  #scroller::-webkit-scrollbar { display: none; }
+  #poem {
+    position: relative;
+    max-width: none; margin: 0;
+    padding: 6vh 4vw 0;
+    background: var(--panel);
+    text-align: center;
+  }
+  /* Espace pour amener la première et la dernière strophe sous la ligne de lecture */
+  #poem::before { content: ""; display: block; height: 35vh; }
+  #poem::after  { content: ""; display: block; height: 55vh; }
+  header h1 {
+    font-size: calc(var(--fs) * 1.6); margin: 0; color: var(--accent);
+    letter-spacing: .04em;
+  }
+  header p { margin: .4em 0 0; opacity: .75; font-size: .5em; }
+  .strophe {
+    margin: 0 0 1.6em;
+    opacity: .45;
+    transform: scale(.97);
+    transition: opacity .45s ease, transform .45s ease;
+    cursor: pointer;
+  }
+  .strophe.on { opacity: 1; transform: scale(1); }
+  .vers { font-size: var(--fs); line-height: 1.45; }
+  .note { font-size: 16px; opacity: .6; font-style: italic; margin-top: 2em; }
+
+  #guide {
+    position: fixed; left: 30.5vw; width: 47vw;
+    top: calc((100vh - 72px) * 0.35);
+    height: 2px; background: rgba(107, 42, 12, .4);
+    pointer-events: none;
+  }
+  #progress {
+    position: fixed; top: 0; left: 0; height: 4px; width: 0%;
+    background: var(--accent); z-index: 3;
+  }
+
+  #controls {
+    position: fixed; left: 30.5vw; width: 47vw; bottom: 0; height: 72px;
+    display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap;
+    padding: 8px 16px; background: var(--panel);
+    border-top: 1px solid rgba(43, 29, 16, .2);
+    font-size: 15px; z-index: 2;
+  }
+  #controls button {
+    font: inherit; font-weight: 700; color: #f4ecd8; background: #2b1d10;
+    border: 0; border-radius: 999px; padding: 10px 22px; cursor: pointer; min-width: 130px;
+  }
+  #controls button.secondary { background: transparent; color: var(--ink); border: 1px solid rgba(43, 29, 16, .4); min-width: 0; padding: 9px 16px; }
+  #controls label { display: flex; align-items: center; gap: 8px; }
+  #controls input[type=range] { width: 130px; accent-color: var(--accent); }
+  #controls output { min-width: 3.5em; text-align: right; opacity: .8; }
+</style>
+</head>
+<body>
+
+<div id="progress"></div>
+<div id="guide"></div>
+
+<div id="scroller">
+  <div id="poem">
+    <header>
+      <h1>Les Djinns</h1>
+      <p>Victor Hugo · <em>Les Orientales</em> (1829)</p>
+    </header>
+  </div>
+</div>
+
+<div id="controls">
+  <button id="play" aria-label="Lecture ou pause">▶ Lire</button>
+  <button id="restart" class="secondary">↺ Recommencer</button>
+  <label>Vitesse <input id="speed" type="range" min="10" max="150" value="40"><output id="speedOut">40</output></label>
+  <label>Taille <input id="size" type="range" min="18" max="50" value="34"><output id="sizeOut">auto</output></label>
+</div>
+
+<script>
+  // Texte : Les Orientales (1829). Dernière strophe incomplète : à compléter avant la lecture.
+  const STROPHES = [
+    ["Murs, ville,", "Et port,", "Asile", "De mort,", "Mer grise", "Où brise", "La brise,", "Tout dort."],
+    ["Dans la plaine", "Naît un bruit.", "C'est l'haleine", "De la nuit.", "Elle brame", "Comme une âme", "Qu'une flamme", "Toujours suit."],
+    ["La voix plus haute", "Semble un grelot,", "D'un nain qui saute", "C'est le galop.", "Il fait sa danse", "Puis en cadence", "Sur un pied danse", "Au bout d'un flot."],
+    ["La rumeur approche.", "L'écho la redit.", "C'est comme la cloche", "D'un couvent maudit ;", "Comme un bruit de foule,", "Qui tonne et qui roule,", "Et tantôt s'écroule,", "Et tantôt grandit,"],
+    ["Dieu ! la voix sépulcrale", "Des Djinns !... Quel bruit ils font !", "Fuyons sous la spirale", "De l'escalier profond.", "Déjà s'éteint ma lampe,", "Et l'ombre de la rampe,", "Qui le long du mur rampe,", "Monte jusqu'au plafond."],
+    ["C'est l'essaim des Djinns qui passe,", "Et tourbillonne en sifflant :", "Les ifs, que leur vol fracasse,", "Craquent comme un pin brûlant ;", "Leur troupeau lourd et rapide,", "Volant dans l'espace vide,", "Semble un nuage livide", "Qui porte un éclair au flanc."],
+    ["Ils sont tout près ! — Fermons vite", "Cette salle, où nous les narguons.", "Quel bruit dehors ! Hideuse armée", "De vampires et de dragons !", "La poutre du toit descellée", "Ploie ainsi qu'une herbe mouillée,", "Et la vieille porte rouillée", "Tremble, à déraciner ses gonds !"],
+    ["Cris de l'enfer ! voix qui hurle et qui pleure !", "L'horrible essaim, poussé par l'aquilon,", "Sans doute, ô ciel ! s'abat sur ma demeure.", "Le mur fléchit sous le noir bataillon.", "La maison crie et chancelle penchée,", "Et l'on dirait que, du sol arrachée,", "Ainsi qu'il chasse une feuille séchée,", "Le vent la roule avec leur tourbillon !"],
+    ["Prophète ! si ta main me sauve", "De ces impurs démons des soirs,", "J'irai prosterner mon front chauve", "Devant tes sacrés encensoirs !", "Fais que sur ces portes fidèles", "Meure leur souffle d'étincelles,", "Et qu'en vain l'ongle de leurs ailes", "Grince et crie à ces vitraux noirs !"],
+    ["Ils sont passés ! — Leur cohorte", "S'envole, et fuit, et leurs pieds", "Cessent de battre ma porte", "De leurs coups multipliés.", "L'air est plein d'un bruit de chaînes,", "Et dans les forêts prochaines", "Frissonnent tous les grands chênes,", "Sous leur vol de feu pliés !"],
+    ["De leurs ailes lointaines", "Le battement décroît,", "Si confus dans les plaines,", "Si faible, que l'on croit", "Ouïr la sauterelle", "Crier d'une voix grêle,", "Ou pétiller la grêle", "Sur le plomb d'un vieux toit."],
+    ["D'étranges syllabes", "Nous viennent encor :", "Ainsi, des Arabes", "Quand sonne le cor,", "Un chant sur la grève", "Par instants s'élève,", "Et l'enfant qui rêve", "Fait des rêves d'or."],
+    ["Les Djinns funèbres,", "Fils du trépas,", "Dans les ténèbres", "Pressent leurs pas ;", "Leur essaim gronde :", "Ainsi, profonde,", "Murmure une onde", "Qu'on ne voit pas."],
+    ["Ce bruit vague", "Qui s'endort,"]
+  ];
+
+  const scroller = document.getElementById('scroller');
+  const poem = document.getElementById('poem');
+  const playBtn = document.getElementById('play');
+  const speedInput = document.getElementById('speed');
+  const sizeInput = document.getElementById('size');
+  const progress = document.getElementById('progress');
+
+  let speed = 40;
+  let playing = false;
+  let pos = 0;        // position de défilement accumulée (évite la troncature des scrollTop fractionnaires)
+  let lastTs = 0;
+  let raf = null;
+  let blocks = [];
+
+  // Construction des strophes
+  STROPHES.forEach((vers, i) => {
+    const div = document.createElement('div');
+    div.className = 'strophe';
+    vers.forEach(v => {
+      const p = document.createElement('div');
+      p.className = 'vers';
+      p.textContent = v;
+      div.appendChild(p);
+    });
+    div.addEventListener('click', () => { pause(); jumpTo(div); });
+    poem.appendChild(div);
+    blocks.push(div);
+  });
+  const note = document.createElement('p');
+  note.className = 'note';
+  note.textContent = '⚠ Texte incomplet : compléter la fin du poème avant la lecture.';
+  poem.appendChild(note);
+
+  function readY() { return scroller.clientHeight * 0.35; }
+
+  function update() {
+    const y = scroller.scrollTop + readY();
+    let best = null, bestDist = Infinity;
+    blocks.forEach(b => {
+      const c = b.offsetTop + b.offsetHeight / 2;
+      const d = Math.abs(c - y);
+      if (d < bestDist) { bestDist = d; best = b; }
+    });
+    blocks.forEach(b => b.classList.toggle('on', b === best));
+    const max = scroller.scrollHeight - scroller.clientHeight;
+    progress.style.width = (max > 0 ? (scroller.scrollTop / max) * 100 : 0) + '%';
+  }
+
+  function frame(ts) {
+    if (!playing) return;
+    const dt = lastTs ? (ts - lastTs) / 1000 : 0;
+    lastTs = ts;
+    pos += speed * dt;
+    scroller.scrollTop = pos;
+    update();
+    const max = scroller.scrollHeight - scroller.clientHeight;
+    if (scroller.scrollTop >= max - 2) { pause(); return; }
+    raf = requestAnimationFrame(frame);
+  }
+
+  function play() {
+    if (playing) return;
+    playing = true;
+    pos = scroller.scrollTop;
+    lastTs = 0;
+    playBtn.textContent = '❚❚ Pause';
+    raf = requestAnimationFrame(frame);
+  }
+
+  function pause() {
+    playing = false;
+    if (raf) cancelAnimationFrame(raf);
+    playBtn.textContent = '▶ Lire';
+    update();
+  }
+
+  function toggle() { playing ? pause() : play(); }
+
+  function jumpTo(el) {
+    const top = el.offsetTop + el.offsetHeight / 2 - readY();
+    scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    setTimeout(() => { pos = scroller.scrollTop; update(); }, 500);
+  }
+
+  // Synchronise la position si le lecteur défile à la main
+  scroller.addEventListener('scroll', () => {
+    if (!playing && Math.abs(scroller.scrollTop - pos) > 2) pos = scroller.scrollTop;
+    update();
+  });
+
+  playBtn.addEventListener('click', toggle);
+  document.getElementById('restart').addEventListener('click', () => {
+    pause();
+    scroller.scrollTo({ top: 0, behavior: 'smooth' });
+    setTimeout(() => { pos = 0; update(); }, 500);
+  });
+
+  speedInput.addEventListener('input', () => {
+    speed = Number(speedInput.value);
+    document.getElementById('speedOut').textContent = speed;
+  });
+  sizeInput.addEventListener('input', () => {
+    document.documentElement.style.setProperty('--fs', sizeInput.value + 'px');
+    document.getElementById('sizeOut').textContent = sizeInput.value;
+    update();
+  });
+
+  // Raccourcis clavier
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+    if (e.code === 'Space') { e.preventDefault(); toggle(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); pause(); scroller.scrollBy({ top: 80, behavior: 'smooth' }); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); pause(); scroller.scrollBy({ top: -80, behavior: 'smooth' }); }
+    else if (e.key === 'Escape') { pause(); }
+  });
+
+  update();
+</script>
+</body>
+</html>
